@@ -1,37 +1,45 @@
 # stegacrypt
 
-[![CI](https://github.com/devilnevecry/stegacrypt/actions/workflows/ci.yml/badge.svg)](https://github.com/devilnevecry/stegacrypt/actions/workflows/ci.yml)
+[![CI](https://github.com/l0s33r/stegacrypt/actions/workflows/ci.yml/badge.svg)](https://github.com/l0s33r/stegacrypt/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
-![Version](https://img.shields.io/github/v/tag/devilnevecry/stegacrypt?label=version&sort=semver)
+![Version](https://img.shields.io/github/v/tag/l0s33r/stegacrypt?label=version&sort=semver)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
 
-Консольная утилита, которая **шифрует сообщение открытым ключом получателя и прячет его в PNG-картинке**.
-Снаружи это обычная картинка, а прочитать сообщение сможет только владелец закрытого ключа.
+A command-line utility that **encrypts a message with the recipient's public key
+and hides it in a PNG image**. The carrier looks like an ordinary image, and
+only the holder of the private key can read the message.
 
 ```mermaid
 flowchart LR
-    M["Сообщение"] -->|"AES-256-GCM, случайный ключ"| CT["Шифртекст + тег GCM"]
-    K["Случайный ключ AES"] -->|"RSA-OAEP, SHA-256, открытый ключ получателя"| WK["Обёрнутый ключ"]
-    CT --> P["Payload: заголовок + обёрнутый ключ + nonce + шифртекст"]
+    M["Message"] -->|"AES-256-GCM, random key"| CT["Ciphertext + GCM tag"]
+    K["Random AES key"] -->|"RSA-OAEP, SHA-256, recipient's public key"| WK["Wrapped key"]
+    CT --> P["Payload: header + wrapped key + nonce + ciphertext"]
     WK --> P
-    P -->|"LSB по каналам R/G/B, равномерный шаг"| IMG["secret.png"]
+    P -->|"LSB across R/G/B channels at uniform intervals"| IMG["secret.png"]
 ```
 
-## Возможности
+## Features
 
-- **Гибридное шифрование:** сообщение шифруется AES-256-GCM, а его ключ — RSA-OAEP (SHA-256). Длина сообщения ограничена только размером картинки.
-- **Проверка целостности:** если данные в картинке изменили или повредили, расшифровка не пройдёт, а не выдаст мусор.
-- **Незаметные изменения:** прячутся только младшие биты цветовых каналов (каждый канал меняется максимум на 1 из 255), биты равномерно разнесены по всему изображению. Альфа-канал и ICC-профиль сохраняются.
-- **Защита ключей:** закрытый ключ шифруется паролем и сохраняется с правами `0600`, ключи слабее RSA-2048 отклоняются.
-- **Безопасные умолчания:** ничего не перезаписывается без `--force`, а JPEG на выходе запрещён (он разрушил бы данные).
-- Любой формат на входе, который понимает Pillow (PNG, JPEG, BMP, WebP, GIF — первый кадр), на выходе всегда PNG.
+- **Hybrid encryption:** the message uses AES-256-GCM; its key is encrypted with
+  RSA-OAEP (SHA-256). Message length is limited only by image size.
+- **Integrity verification:** if the embedded data is modified or corrupted,
+  decryption fails rather than producing garbage.
+- **Minimal visual changes:** only the least significant bits of color channels
+  are changed (at most 1 out of 255 per channel); the bits are spread evenly
+  across the image. Alpha channels and ICC profiles are preserved.
+- **Key protection:** private keys are password-encrypted and saved with
+  `0600` permissions; RSA keys smaller than 2048 bits are rejected.
+- **Safe defaults:** nothing is overwritten without `--force`, and JPEG output
+  is prohibited (it would destroy the hidden data).
+- Any input format Pillow supports (PNG, JPEG, BMP, WebP, GIF first frame);
+  output is always PNG.
 
-## Установка
+## Installation
 
-Нужен Python 3.10 или новее.
+Python 3.10 or newer is required.
 
 ```bash
-git clone https://github.com/devilnevecry/stegacrypt.git
+git clone https://github.com/l0s33r/stegacrypt.git
 cd stegacrypt
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
@@ -39,13 +47,15 @@ python -m pip install --upgrade pip
 python -m pip install .
 ```
 
-После установки доступна команда `stegacrypt` (а также `python -m stegacrypt`).
+After installation, the `stegacrypt` command (and `python -m stegacrypt`) is available.
 
-## Быстрый старт
+## Quick start
 
-Боб хочет получать секретные сообщения от Алисы.
+Bob wants to receive secret messages from Alice.
 
-**1. Боб создаёт ключи**
+**1. Bob generates his keys**
+
+The following console transcripts retain the application's localized output.
 
 ```console
 $ stegacrypt keygen bob
@@ -55,9 +65,10 @@ $ stegacrypt keygen bob
 Открытый ключ (его можно отправлять):  bob_public.key
 ```
 
-`bob_public.key` Боб отправляет Алисе любым способом: он не секретный. `bob_private.key` остаётся только у Боба.
+Bob sends `bob_public.key` to Alice by any means: it is not secret.
+Only Bob keeps `bob_private.key`.
 
-**2. Алиса прячет сообщение в картинке**
+**2. Alice hides a message in an image**
 
 ```console
 $ stegacrypt encrypt -i examples/cover.jpeg -k bob_public.key -o secret.png -m "Встречаемся в полночь"
@@ -65,7 +76,7 @@ $ stegacrypt encrypt -i examples/cover.jpeg -k bob_public.key -o secret.png -m "
 Отправляйте файл как есть: мессенджеры, которые пережимают картинки, разрушают данные.
 ```
 
-**3. Боб достаёт сообщение**
+**3. Bob retrieves the message**
 
 ```console
 $ stegacrypt decrypt -i secret.png -k bob_private.key
@@ -73,112 +84,129 @@ $ stegacrypt decrypt -i secret.png -k bob_private.key
 Встречаемся в полночь
 ```
 
-Чтобы Боб тоже мог отвечать Алисе, ей нужно создать свои ключи (`stegacrypt keygen alice`) и отправить ему `alice_public.key`.
+For Bob to reply to Alice, she needs to create her own keys
+(`stegacrypt keygen alice`) and send him `alice_public.key`.
 
-> Отправляйте `secret.png` **как файл или документ**. Мессенджеры, которые пережимают картинки («отправить как фото»), разрушают спрятанные данные.
+> Send `secret.png` **as a file or document**. Messaging applications that
+> recompress pictures ("send as photo") destroy the hidden data.
 
-## Как это работает
+## How it works
 
-Обмен ключами и сообщениями не требует сервера: публичный ключ передаётся любым
-каналом, картинка — как файл. Секретным остаётся только закрытый ключ получателя.
+Key and message exchange does not require a server: the public key can be
+transmitted through any channel, and the image is sent as a file.
+Only the recipient's private key must remain secret.
 
 ```mermaid
 sequenceDiagram
-    participant B as Боб — получатель
-    participant A as Алиса — отправитель
-    B->>B: stegacrypt keygen bob (пароль, права 0600)
-    B->>A: bob_public.key — открытый ключ, не секрет
+    participant B as Bob — recipient
+    participant A as Alice — sender
+    B->>B: stegacrypt keygen bob (password, permissions 0600)
+    B->>A: bob_public.key — public key, not secret
     A->>A: AES-GCM + RSA-OAEP + LSB → secret.png
-    A->>B: secret.png как файл/документ, без пережатия
-    B->>B: stegacrypt decrypt, пароль → исходное сообщение
+    A->>B: secret.png as file/document, without recompression
+    B->>B: stegacrypt decrypt, password → original message
 ```
 
-## Команды
+## Commands
 
-| Команда | Что делает |
+| Command | Description |
 |---|---|
-| `stegacrypt keygen ИМЯ` | Создаёт `ИМЯ_private.key` и `ИМЯ_public.key`. Опции: `--bits` (по умолчанию 3072, минимум 2048), `--out-dir`, `--no-passphrase`, `--force`. |
-| `stegacrypt encrypt -i КАРТИНКА -k ОТКРЫТЫЙ_КЛЮЧ -o РЕЗУЛЬТАТ.png` | Шифрует и прячет сообщение. Текст берётся из `-m "..."`, из файла `-f ФАЙЛ`, из stdin (`echo hi \| stegacrypt encrypt ...`) или вводится в ответ на запрос. |
-| `stegacrypt decrypt -i КАРТИНКА -k ЗАКРЫТЫЙ_КЛЮЧ` | Достаёт и расшифровывает сообщение. С `-o ФАЙЛ` записывает его в файл (так можно получить и не-текстовые данные). |
-| `stegacrypt capacity КАРТИНКА [-k ОТКРЫТЫЙ_КЛЮЧ]` | Показывает, сколько данных помещается в картинку. |
+| `stegacrypt keygen NAME` | Creates `NAME_private.key` and `NAME_public.key`. Options: `--bits` (default 3072, minimum 2048), `--out-dir`, `--no-passphrase`, `--force`. |
+| `stegacrypt encrypt -i IMAGE -k PUBLIC_KEY -o RESULT.png` | Encrypts and hides a message. Text is read from `-m "..."`, a file `-f FILE`, stdin (`echo hi \| stegacrypt encrypt ...`), or entered at the prompt. |
+| `stegacrypt decrypt -i IMAGE -k PRIVATE_KEY` | Extracts and decrypts the message. With `-o FILE`, writes the message to a file (including non-text data). |
+| `stegacrypt capacity IMAGE [-k PUBLIC_KEY]` | Shows how much data fits into an image. |
 
-Подробнее: `stegacrypt --help` и `stegacrypt КОМАНДА --help`.
+See `stegacrypt --help` and `stegacrypt COMMAND --help` for details.
 
-### Пароль от закрытого ключа
+### Private key passphrase
 
-По умолчанию пароль запрашивается интерактивно. Для скриптов его можно передать переменной окружения `STEGACRYPT_PASSPHRASE`, но учтите, что переменные окружения могут быть видны другим процессам и попадать в историю оболочки.
+By default the passphrase is requested interactively. Scripts can set the
+`STEGACRYPT_PASSPHRASE` environment variable, but environment variables may be
+visible to other processes and may end up in shell history.
 
-## Сколько можно спрятать
+## How much data can be hidden?
 
-Картинка вмещает по 3 бита на пиксель за вычетом 4 байт заголовка. Из этого ещё вычитаются служебные данные шифрования: около 420 байт для ключа 3072 бит и около 290 байт для 2048 бит.
+An image holds 3 bits per pixel, minus the 4-byte header. Encryption overhead
+is deducted from this capacity: about 420 bytes for a 3072-bit key and about
+290 bytes for a 2048-bit key.
 
-| Размер картинки | Вместимость |
+| Image size | Capacity |
 |---|---|
-| 800 × 600 | ≈ 180 КБ |
-| 1920 × 1080 | ≈ 778 КБ |
-| 3840 × 2160 | ≈ 3,1 МБ |
+| 800 × 600 | ≈ 180 KB |
+| 1920 × 1080 | ≈ 778 KB |
+| 3840 × 2160 | ≈ 3.1 MB |
 
-Для обычных текстовых сообщений хватит и небольшой картинки. Точные цифры для вашей пары «картинка + ключ» покажет `stegacrypt capacity`.
+A small image is sufficient for ordinary text messages. Use
+`stegacrypt capacity` to find the exact capacity for your image and key pair.
 
-## Безопасность и ограничения
+## Security and limitations
 
-Что защищено:
+What is protected:
 
-- **Конфиденциальность и целостность** сообщения: AES-256-GCM с новым случайным ключом на каждое сообщение, ключ обёрнут RSA-OAEP.
-- **Закрытый ключ** хранится в зашифрованном виде и с ограниченными правами.
+- Message **confidentiality and integrity**: AES-256-GCM uses a fresh random
+  key for each message, wrapped with RSA-OAEP.
+- The **private key** is stored encrypted with restricted permissions.
 
-Чего утилита **не** делает:
+What the utility does **not** do:
 
-- **Не скрывает факт передачи от специалиста.** LSB-стеганография обнаруживается статистическим анализом (стегоанализом). Защищает содержимое шифрование, а картинка лишь делает передачу менее заметной на первый взгляд.
-- **Не подтверждает отправителя.** Любой, кто знает открытый ключ Боба, может создать сообщение, будто бы от Алисы. Подписей в формате пока нет.
-- **Не даёт прямой секретности (forward secrecy).** Если закрытый ключ Боба утечёт, прочитаны будут и все старые сообщения, которые у кого-то сохранились.
-- **Не переживает пережатие картинки.** Изменение размера, конвертация в JPEG, фильтры и пережатие мессенджерами уничтожают данные.
-- **Не проходила независимый аудит.** Для серьёзных задач используйте проверенные инструменты (например, [age](https://github.com/FiloSottile/age) или GnuPG).
+- **It does not hide the fact of transmission from a specialist.** LSB
+  steganography can be detected by statistical analysis (steganalysis).
+  Encryption protects the content; the image only makes the transfer less
+  obvious at first glance.
+- **It does not authenticate the sender.** Anyone who knows Bob's public key
+  can create a message pretending to be Alice. The format does not yet support signatures.
+- **It does not provide forward secrecy.** If Bob's private key leaks, all
+  previously retained messages can also be read.
+- **It does not survive image recompression.** Resizing, JPEG conversion,
+  filters, and messaging-app compression destroy the hidden data.
+- **It has not undergone an independent audit.** For serious applications, use
+  proven tools (such as [age](https://github.com/FiloSottile/age) or GnuPG).
 
-Закрытые ключи нельзя коммитить: `*.key` добавлен в `.gitignore`.
+Private keys must not be committed: `*.key` has been added to `.gitignore`.
 
-### Дорожная карта формата (не реализовано)
+### Format roadmap (not implemented)
 
-- Опциональная подпись отправителя (Ed25519) — сейчас любой владелец открытого
-  ключа может создать сообщение «от кого угодно».
-- Multi-recipient: обёртка одного AES-ключа на нескольких получателей в одном payload.
-- Оба пункта потребуют версии формата v3 и обратной совместимости на чтение v2.
+- Optional sender signatures (Ed25519); currently anyone with a public key
+  can create a message claiming to be from someone else.
+- Multi-recipient support: wrap one AES key for several recipients in one payload.
+- Both features require format version v3 and backward-compatible reading of v2.
 
-## Формат данных
+## Data format
 
-Для любопытных и для тех, кто захочет написать совместимую реализацию. Все числа big-endian.
+For anyone curious, or anyone who wants to write a compatible implementation.
+All numbers are big-endian.
 
-**В изображении (LSB в каналах R, G, B, по одному биту на канал):**
+**In the image (LSB in R, G, B channels, one bit per channel):**
 
-| Что | Где |
+| Field | Location |
 |---|---|
-| Длина нагрузки в байтах, 32 бита | первые 32 канала |
-| Биты нагрузки | с шагом `(всего_каналов − 32) // (8 × длина)`, начиная с 32-го канала |
+| Payload length in bytes, 32 bits | First 32 channels |
+| Payload bits | At intervals of `(total_channels − 32) // (8 × length)`, starting at channel 32 |
 
-**Нагрузка:**
+**Payload:**
 
-| Поле | Размер |
+| Field | Size |
 |---|---|
-| Магия `SGC` | 3 байта |
-| Версия формата (сейчас 1) | 1 байт |
-| Длина обёрнутого ключа AES | 2 байта |
-| Обёрнутый ключ AES (RSA-OAEP, SHA-256) | размер ключа RSA |
-| Nonce | 12 байт |
-| Шифртекст + тег GCM | длина сообщения + 16 байт |
+| Magic `SGC` | 3 bytes |
+| Format version (currently 1) | 1 byte |
+| Wrapped AES key length | 2 bytes |
+| Wrapped AES key (RSA-OAEP, SHA-256) | RSA key size |
+| Nonce | 12 bytes |
+| Ciphertext + GCM tag | Message length + 16 bytes |
 
-Всё до nonce передаётся в GCM как AAD.
+Everything before the nonce is passed to GCM as AAD.
 
-## Использование как библиотеки
+## Library usage
 
 ```python
 from stegacrypt import core
 
-core.hide("cover.jpeg", "bob_public.key", "Привет!".encode(), "secret.png")
-message = core.reveal("secret.png", "bob_private.key", passphrase=b"пароль")
+core.hide("cover.jpeg", "bob_public.key", "Hello!".encode(), "secret.png")
+message = core.reveal("secret.png", "bob_private.key", passphrase=b"password")
 print(message.decode())
 ```
 
-## Разработка
+## Development
 
 ```bash
 python -m pip install -e '.[dev]'
@@ -186,29 +214,34 @@ ruff check src tests
 pytest
 ```
 
-Ожидаемый результат: 45 passed, 1 skipped (POSIX-тест прав доступа к ключу
-пропускается на Windows), ruff без замечаний.
+Expected result: 45 passed, 1 skipped (the POSIX key-permissions test is skipped
+on Windows), and no Ruff findings.
 
 ```text
 src/stegacrypt/
-├── cli.py      # командная строка
-├── core.py     # hide() и reveal()
-├── crypto.py   # AES-GCM + RSA-OAEP, формат нагрузки
-├── keys.py     # генерация и загрузка ключей
-├── stego.py    # LSB-встраивание и извлечение
-└── errors.py   # исключения
+├── cli.py      # command line
+├── core.py     # hide() and reveal()
+├── crypto.py   # AES-GCM + RSA-OAEP, payload format
+├── keys.py     # key generation and loading
+├── stego.py    # LSB embedding and extraction
+└── errors.py   # exceptions
 tests/          # pytest
-examples/       # тестовая картинка
+examples/       # test image
 ```
 
-## Переход с версии 1.x
+## Migrating from version 1.x
 
-Версия 2.0 несовместима с прежним форматом, потому что раньше данные писались в красный канал первых строк картинки без шифрования ключа AES и без проверки целостности.
+Version 2.0 is incompatible with the former format because data used to be
+written into the red channel of the first rows, without encryption of the AES
+key or integrity verification.
 
-- **Ключи остаются рабочими:** формат PEM тот же, `*_private.key` и `*_public.key` из 1.x подходят без изменений.
-- **Старые картинки версией 2 не читаются.** Для них используйте прежнюю версию (см. тег `v1.0` в репозитории).
-- Скрипты `encrypt.py`, `decrypt.py` и `key_manager.py` заменены командами `stegacrypt encrypt`, `stegacrypt decrypt` и `stegacrypt keygen`.
+- **Keys still work:** PEM format is unchanged, and both `*_private.key` and
+  `*_public.key` from 1.x can be used without modification.
+- **Old images cannot be read by version 2.** Use the earlier release (see the
+  repository tag `v1.0`) for those images.
+- The scripts `encrypt.py`, `decrypt.py`, and `key_manager.py` have been
+  replaced by `stegacrypt encrypt`, `stegacrypt decrypt`, and `stegacrypt keygen`.
 
-## Лицензия
+## License
 
 [GPL-3.0](LICENSE)
