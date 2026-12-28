@@ -63,6 +63,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.10", "3.13"]
+        # This wheel is platform independent. Cover both Python endpoints on
+        # Linux/Windows and a clean minimum-version macOS install here.
+        # The separate source CI retains its complete macOS version matrix.
+        exclude:
+          - os: macos-latest
+            python: "3.13"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
