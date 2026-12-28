@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/l0s33r/stegacrypt/actions/workflows/ci.yml"><img src="https://github.com/l0s33r/stegacrypt/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/l0s33r/stegacrypt/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/release-v3.0.0-87364b?style=flat-square" alt="Release v3.0.0"></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-33343a?style=flat-square" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/license-GPL--3.0-33343a?style=flat-square" alt="GPL-3.0">
   <img src="https://img.shields.io/badge/format-v2-763447?style=flat-square" alt="Envelope format v2">
@@ -24,17 +25,32 @@ This is an experimental implementation for learning, interoperability, and softw
 
 ## Quickstart
 
-Python 3.10 or newer. No servers, accounts or network services are involved at runtime.
+Python 3.10 or newer. Install the published wheel from [GitHub Releases](https://github.com/l0s33r/stegacrypt/releases/tag/v3.0.0) (recommended in a Python virtual environment):
+
+```shell
+python -m pip install https://github.com/l0s33r/stegacrypt/releases/download/v3.0.0/stegacrypt-3.0.0-py3-none-any.whl
+stegacrypt --version
+```
+
+The wheel installs the Python package and resolves its declared cryptography and Pillow dependencies from the configured package index. Read the [threat model and current dependency advisory](docs/SECURITY.md) before use.
+
+**Download and verify:** download the [wheel](https://github.com/l0s33r/stegacrypt/releases/download/v3.0.0/stegacrypt-3.0.0-py3-none-any.whl), [source distribution](https://github.com/l0s33r/stegacrypt/releases/download/v3.0.0/stegacrypt-3.0.0.tar.gz), and [SHA256SUMS](https://github.com/l0s33r/stegacrypt/releases/download/v3.0.0/SHA256SUMS) to one directory. Verify the files before installing:
+
+- Linux: `sha256sum -c SHA256SUMS`
+- macOS: `shasum -a 256 -c SHA256SUMS`
+- Windows PowerShell: `Get-FileHash .\stegacrypt-3.0.0-py3-none-any.whl -Algorithm SHA256` and compare it with the corresponding line in `SHA256SUMS`.
+
+Then run `python -m pip install ./stegacrypt-3.0.0-py3-none-any.whl`. These are Python packages, not signed native executables. The checksums verify file contents against the published manifest; they are not a cryptographic publisher signature.
+
+For development from source instead:
 
 ```shell
 git clone https://github.com/l0s33r/stegacrypt.git
 cd stegacrypt
-python -m venv .venv
-# Linux / macOS
-source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install .
 ```
+
+Choose a suitable image and save it as `cover.jpeg` (or download the [example cover](https://github.com/l0s33r/stegacrypt/blob/v3.0.0/examples/cover.jpeg)). Runtime is local; no accounts or servers are needed.
 
 Generate a recipient key pair. Private keys are passphrase-protected by default.
 
@@ -51,8 +67,8 @@ Inspect the public-key fingerprint by a trusted channel, then measure and encryp
 
 ```shell
 stegacrypt fingerprint recipient_public.key
-stegacrypt capacity examples/cover.jpeg -k recipient_public.key
-stegacrypt hide -i examples/cover.jpeg -k recipient_public.key -o carrier.png -m "Hello, world."
+stegacrypt capacity cover.jpeg -k recipient_public.key
+stegacrypt hide -i cover.jpeg -k recipient_public.key -o carrier.png -m "Hello, world."
 stegacrypt inspect carrier.png --json
 ```
 
@@ -67,7 +83,7 @@ stegacrypt reveal -i carrier.png -k recipient_private.key
 A binary-safe interface supports files or piped stdin instead of command-line message text. For sensitive content, prefer `--file` or stdin since shell histories can retain arguments.
 
 ```shell
-stegacrypt hide -i examples/cover.jpeg -k recipient_public.key -o data.png -f message.bin
+stegacrypt hide -i cover.jpeg -k recipient_public.key -o data.png -f message.bin
 stegacrypt reveal -i data.png -k recipient_private.key -o recovered.bin
 ```
 
@@ -134,10 +150,10 @@ For automation, `keygen` and `reveal` accept `--passphrase-env NAME`; pass only 
 ```python
 from stegacrypt import hide, inspect_carrier, measure, reveal
 
-capacity = measure("examples/cover.jpeg", "recipient_public.key")
+capacity = measure("cover.jpeg", "recipient_public.key")
 print(capacity.message_bytes)
 
-hide("examples/cover.jpeg", "recipient_public.key", b"local bytes", "carrier.png")
+hide("cover.jpeg", "recipient_public.key", b"local bytes", "carrier.png")
 print(inspect_carrier("carrier.png").authenticated)  # False
 
 message = reveal("carrier.png", "recipient_private.key", passphrase=b"example")

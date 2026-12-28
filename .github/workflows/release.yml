@@ -1,0 +1,141 @@
+name: Release packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - "pyproject.toml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Determine exact package version
+        id: meta
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python scripts/release_check.py metadata >> "$GITHUB_OUTPUT"
+      - name: Test the release source
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m ruff check src tests benchmarks scripts/release_check.py
+          python -m unittest discover -s tests -v
+      - name: Build wheel and source distribution
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          python -m pip install "build==1.6.1" "setuptools==84.2.1" "wheel==0.48.0"
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python -m build --no-isolation --outdir dist
+          python scripts/release_check.py checksum dist "$VERSION"
+          python scripts/release_check.py verify dist "$VERSION"
+          (cd dist && sha256sum --check SHA256SUMS)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-dist
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: release-dist
+          path: dist
+      - name: Verify hashes and install each artifact in a fresh environment
+        run: python scripts/release_check.py smoke dist ${{ needs.build.outputs.version }}
+
+  publish:
+    needs: [build, smoke]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: release-dist
+          path: dist
+      - name: Verify independent checksums and publish exact release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python scripts/release_check.py verify dist "$VERSION"
+          (cd dist && sha256sum --check SHA256SUMS)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft > release-state.json 2>/dev/null; then
+            if python -c 'import json; exit(1 if json.load(open("release-state.json"))["isDraft"] else 0)'; then
+              echo "A published release already exists for $TAG; not replacing it."
+              exit 0
+            fi
+            echo "A draft already exists; it will be published only if it contains these exact verified assets."
+            draft_exists=1
+          else
+            draft_exists=0
+          fi
+          get_tag_commit() {
+            git ls-remote --tags origin "refs/tags/$TAG^{}" | cut -f1
+          }
+          actual="$(get_tag_commit)"
+          if [ -z "$actual" ]; then actual="$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)"; fi
+          if [ -z "$actual" ]; then
+            # Atomic create, never update or force an existing tag.
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --silent
+            actual="$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)"
+          fi
+          if [ "$actual" != "$GITHUB_SHA" ]; then
+            echo "Tag $TAG points to another commit; refusing to replace it."
+            exit 1
+          fi
+          if [ "$draft_exists" = 0 ]; then
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "stegacrypt $TAG" --notes-file .github/release-notes.md --draft
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir verified
+          python scripts/release_check.py verify verified "$VERSION"
+          cmp dist/SHA256SUMS verified/SHA256SUMS
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          actual="$(get_tag_commit)"
+          if [ -z "$actual" ]; then actual="$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)"; fi
+          test "$actual" = "$GITHUB_SHA"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,assets
