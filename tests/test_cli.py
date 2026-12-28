@@ -134,7 +134,7 @@ class CliTests(unittest.TestCase):
     def test_fingerprint_and_version(self):
         result = self.run_cli("fingerprint", self.public)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout.decode(), r"^[0-9a-f]{64}\n$")
+        self.assertRegex(result.stdout.decode(), r"^[0-9a-f]{64}\r?\n$")
         self.assertIn(b"3.0.0", self.run_cli("--version").stdout)
 
     def test_missing_input_returns_clean_error(self):
