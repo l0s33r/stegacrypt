@@ -16,7 +16,9 @@
   <a href="#development">Development</a>
 </p>
 
-**stegacrypt** is a local command-line tool and Python library that encrypts arbitrary bytes for an RSA recipient and embeds the authenticated envelope into a lossless PNG image. It separates cryptography, binary framing, image I/O and safe file publication so each layer can be independently tested and understood.
+# stegacrypt — PNG steganography & authenticated encryption
+
+**stegacrypt** is a local command-line tool and Python library for encrypting files or messages with AES-256-GCM and RSA-OAEP, then embedding the authenticated envelope into a lossless PNG image. It separates cryptography, binary framing, image I/O and safe file publication so each layer can be independently tested and understood.
 
 This is an experimental implementation for learning, interoperability, and software-engineering demonstration. **It is not a covert-communication system or an audited security product.** Plain LSB embedding is detectable, and image recompression destroys the data.
 
