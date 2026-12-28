@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.0.0
+
+- Rebuilt the library and CLI around independent envelope, carrier, key, storage, and application modules.
+- Added an authenticated v2 format with recipient fingerprint and exact lengths; read compatibility for v1 envelopes.
+- Added strict decoder and resource bounds, atomic no-clobber output, binary-safe stdin/stdout, JSON metadata, and fingerprint commands.
+- Added cross-platform CI, regression and end-to-end tests, reproducible benchmark, binary format specification, and threat model.
+- Retained encrypt/decrypt command aliases and RSA PEM keys; key generation no longer overwrites existing keys.
+
 All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),

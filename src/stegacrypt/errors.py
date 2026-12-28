@@ -1,31 +1,25 @@
-"""Исключения stegacrypt."""
-
-from __future__ import annotations
+"""Public error types, separated from library implementation details."""
 
 
 class StegacryptError(Exception):
-    """Базовая ошибка; её текст безопасно показывать пользователю."""
+    """An expected failure in the local encryption workflow."""
 
 
-class KeyFileError(StegacryptError):
-    """Ключ не найден, повреждён, слишком слаб или не подходит."""
-
-
-class PassphraseRequired(KeyFileError):
-    """Закрытый ключ защищён паролем, а пароль не передан."""
-
-
-class ImageError(StegacryptError):
-    """Изображение не удалось открыть или сохранить."""
+class FormatError(StegacryptError):
+    """The carrier or envelope is not supported or is malformed."""
 
 
 class CapacityError(StegacryptError):
-    """Сообщение не помещается в изображение."""
+    """The requested operation exceeds a documented resource bound."""
 
 
-class NoMessageError(StegacryptError):
-    """В изображении нет сообщения stegacrypt."""
+class KeyFileError(StegacryptError):
+    """A key is unreadable, invalid, or not supported."""
 
 
 class DecryptionError(StegacryptError):
-    """Сообщение найдено, но расшифровать его не удалось."""
+    """The recipient could not authenticate and decrypt the envelope."""
+
+
+class OutputError(StegacryptError):
+    """An output could not be written safely."""

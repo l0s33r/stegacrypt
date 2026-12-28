@@ -1,174 +1,175 @@
-"""Интерфейс командной строки."""
+"""Dependency-light CLI: binary-safe stdout, diagnostics on stderr."""
 
 from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import os
 import sys
-from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 
-from . import __version__, core, stego
-from .errors import KeyFileError, PassphraseRequired, StegacryptError
-from .keys import DEFAULT_KEY_BITS, MIN_KEY_BITS, generate_keypair
-
-PASSPHRASE_ENV = "STEGACRYPT_PASSPHRASE"
+from . import __version__, core, envelope, keys
+from .errors import CapacityError, StegacryptError
+from .storage import protect_inputs, read_bounded, write_bytes
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="stegacrypt",
-        description="Шифрует сообщение открытым ключом получателя и прячет его в PNG.",
-    )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    sub = parser.add_subparsers(dest="command", required=True, metavar="команда")
-
-    keygen = sub.add_parser("keygen", help="создать пару RSA-ключей")
-    keygen.add_argument("name", help="имя владельца, например alice")
-    keygen.add_argument(
-        "--bits",
-        type=int,
-        default=DEFAULT_KEY_BITS,
-        help=f"размер ключа (по умолчанию {DEFAULT_KEY_BITS}, минимум {MIN_KEY_BITS})",
-    )
-    keygen.add_argument("--out-dir", default=".", help="куда сохранить ключи (по умолчанию .)")
-    keygen.add_argument(
-        "--no-passphrase",
-        action="store_true",
-        help="не защищать закрытый ключ паролем (небезопасно)",
-    )
-    keygen.add_argument("--force", action="store_true", help="перезаписать существующие ключи")
-
-    enc = sub.add_parser("encrypt", help="зашифровать сообщение и спрятать его в изображении")
-    enc.add_argument("-i", "--image", required=True, help="исходное изображение")
-    enc.add_argument("-k", "--key", required=True, help="открытый ключ получателя (*_public.key)")
-    enc.add_argument("-o", "--out", required=True, help="куда сохранить результат (.png)")
-    src = enc.add_mutually_exclusive_group()
-    src.add_argument("-m", "--message", help="текст сообщения")
-    src.add_argument("-f", "--message-file", help="прочитать сообщение из файла")
-    enc.add_argument("--force", action="store_true", help="перезаписать выходной файл")
-
-    dec = sub.add_parser("decrypt", help="достать сообщение из изображения")
-    dec.add_argument("-i", "--image", required=True, help="изображение с сообщением")
-    dec.add_argument("-k", "--key", required=True, help="ваш закрытый ключ (*_private.key)")
-    dec.add_argument("-o", "--out", help="записать сообщение в файл вместо вывода на экран")
-    dec.add_argument("--force", action="store_true", help="перезаписать выходной файл")
-
-    cap = sub.add_parser("capacity", help="сколько данных поместится в изображение")
-    cap.add_argument("image", help="изображение")
-    cap.add_argument("-k", "--key", help="открытый ключ: показать размер самого сообщения")
-    return parser
-
-
-def _passphrase_from_env() -> bytes | None:
-    value = os.environ.get(PASSPHRASE_ENV)
-    return value.encode() if value else None
-
-
-def _new_passphrase() -> bytes:
-    env = _passphrase_from_env()
-    if env:
-        return env
-    first = getpass.getpass("Пароль для закрытого ключа: ")
+def _password(*, confirm: bool = False) -> bytes:
+    if not sys.stdin.isatty():
+        raise StegacryptError("a terminal is required for a passphrase or use --passphrase-env")
+    first = getpass.getpass("Private key passphrase: ").encode("utf-8")
     if not first:
-        raise KeyFileError("Пустой пароль. Если ключ не нужно защищать, используйте --no-passphrase.")
-    if getpass.getpass("Повторите пароль: ") != first:
-        raise KeyFileError("Пароли не совпали.")
-    return first.encode()
+        raise StegacryptError("passphrase cannot be empty")
+    if confirm and getpass.getpass("Repeat passphrase: ").encode("utf-8") != first:
+        raise StegacryptError("passphrases do not match")
+    return first
 
 
-def _cmd_keygen(args: argparse.Namespace) -> int:
-    passphrase = None if args.no_passphrase else _new_passphrase()
-    private, public = generate_keypair(
-        args.name, args.out_dir, bits=args.bits, passphrase=passphrase, force=args.force
-    )
-    print(f"Закрытый ключ (никому не показывайте): {private}")
-    print(f"Открытый ключ (его можно отправлять):  {public}")
-    if passphrase is None:
-        print("Внимание: закрытый ключ не защищён паролем.", file=sys.stderr)
-    return 0
+def _environment_password(name: str) -> bytes:
+    value = os.environ.get(name)
+    if not value:
+        raise StegacryptError(f"passphrase environment variable is empty or absent: {name}")
+    return value.encode("utf-8")
 
 
-def _read_message(args: argparse.Namespace) -> bytes:
-    if args.message is not None:
-        data = args.message.encode()
-    elif args.message_file:
-        try:
-            data = Path(args.message_file).read_bytes()
-        except OSError as exc:
-            raise StegacryptError(
-                f"Не удалось прочитать {args.message_file}: {exc.strerror or exc}"
-            ) from exc
-    elif not sys.stdin.isatty():
-        data = sys.stdin.buffer.read()
+def _report(data: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(data, ensure_ascii=False, sort_keys=True))
     else:
-        data = input("Сообщение: ").encode()
-    if not data:
-        raise StegacryptError("Сообщение пустое.")
-    return data
+        for name, value in data.items():
+            print(f"{name.replace('_', ' '):>22}  {value}")
 
 
-def _cmd_encrypt(args: argparse.Namespace) -> int:
-    message = _read_message(args)
-    size = core.hide(args.image, args.key, message, args.out, force=args.force)
-    print(f"Готово: {len(message)} байт сообщения спрятано в {args.out} (в изображении {size} байт).")
-    print("Отправляйте файл как есть: мессенджеры, которые пережимают картинки, разрушают данные.")
-    return 0
+def _message(args: argparse.Namespace, limit: int) -> bytes:
+    if args.message is not None:
+        message = args.message.encode("utf-8")
+    elif args.file is not None:
+        message = read_bounded(args.file, limit)
+    elif not sys.stdin.isatty():
+        message = sys.stdin.buffer.read(limit + 1)
+    else:
+        raise StegacryptError("provide --message, --file, or piped standard input")
+    if len(message) > limit:
+        raise CapacityError(f"message exceeds the {limit:,}-byte carrier capacity")
+    return message
 
 
-def _cmd_decrypt(args: argparse.Namespace) -> int:
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(
+        prog="stegacrypt",
+        description="Authenticated encryption in lossless PNG carriers. Local only.",
+    )
+    root.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = root.add_subparsers(dest="command", required=True)
+
+    keygen = sub.add_parser("keygen", help="create a recipient key pair")
+    keygen.add_argument("name")
+    keygen.add_argument("--out-dir", type=Path, default=Path("."))
+    keygen.add_argument("--bits", type=int, choices=(2048, 3072, 4096), default=3072)
+    secret = keygen.add_mutually_exclusive_group()
+    secret.add_argument("--no-passphrase", action="store_true")
+    secret.add_argument("--passphrase-env", metavar="NAME")
+
+    hide = sub.add_parser("hide", aliases=["encrypt"], help="encrypt and embed a message")
+    hide.add_argument("-i", "--image", required=True, type=Path)
+    hide.add_argument("-k", "--key", required=True, type=Path)
+    hide.add_argument("-o", "--output", required=True, type=Path)
+    inp = hide.add_mutually_exclusive_group()
+    inp.add_argument("-m", "--message")
+    inp.add_argument("-f", "--file", type=Path)
+    hide.add_argument("--force", action="store_true")
+    hide.add_argument("--json", action="store_true")
+
+    reveal = sub.add_parser(
+        "reveal", aliases=["decrypt"], help="authenticate and extract a message"
+    )
+    reveal.add_argument("-i", "--image", required=True, type=Path)
+    reveal.add_argument("-k", "--key", required=True, type=Path)
+    reveal.add_argument("-o", "--output", type=Path)
+    reveal.add_argument("--force", action="store_true")
+    reveal.add_argument("--passphrase-env", metavar="NAME")
+
+    cap = sub.add_parser("capacity", help="measure maximum message size")
+    cap.add_argument("image", type=Path)
+    cap.add_argument("-k", "--key", type=Path, help="recipient public key; default RSA-3072")
+    cap.add_argument("--json", action="store_true")
+
+    inspect = sub.add_parser("inspect", help="read UNAUTHENTICATED envelope metadata")
+    inspect.add_argument("image", type=Path)
+    inspect.add_argument("--json", action="store_true")
+
+    identity = sub.add_parser("fingerprint", help="display public key SHA-256 identity")
+    identity.add_argument("key", type=Path)
+    return root
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
     try:
-        data = core.reveal(args.image, args.key, _passphrase_from_env())
-    except PassphraseRequired:
-        passphrase = getpass.getpass(f"Пароль для {args.key}: ")
-        data = core.reveal(args.image, args.key, passphrase.encode())
-
-    if args.out:
-        out = Path(args.out)
-        if out.exists() and not args.force:
-            raise StegacryptError(f"Файл {out} уже существует. Добавьте --force.")
-        out.write_bytes(data)
-        print(f"Сообщение ({len(data)} байт) сохранено в {out}")
+        if args.command == "keygen":
+            password = (
+                None
+                if args.no_passphrase
+                else _environment_password(args.passphrase_env)
+                if args.passphrase_env
+                else _password(confirm=True)
+            )
+            private, public = keys.generate_keypair(
+                args.name, args.out_dir, bits=args.bits, passphrase=password
+            )
+            _report(
+                {
+                    "public key": str(public),
+                    "private key": str(private),
+                    "fingerprint": keys.fingerprint(keys.load_public_key(public)).hex(),
+                },
+                False,
+            )
+        elif args.command in ("hide", "encrypt"):
+            if args.file is not None:
+                protect_inputs(args.output, (args.file,))
+            measured = core.measure(args.image, args.key)
+            if not measured.can_encode:
+                raise CapacityError("carrier cannot contain even the envelope overhead")
+            message = _message(args, measured.message_bytes)
+            size = core.hide(args.image, args.key, message, args.output, force=args.force)
+            _report(
+                {
+                    "output": str(args.output),
+                    "message_bytes": len(message),
+                    "envelope_bytes": size,
+                    "format_version": envelope.VERSION,
+                },
+                args.json,
+            )
+        elif args.command in ("reveal", "decrypt"):
+            if args.force and args.output is None:
+                raise StegacryptError("--force requires an output file")
+            password = (
+                _environment_password(args.passphrase_env)
+                if args.passphrase_env
+                else _password()
+                if keys.is_encrypted(args.key)
+                else None
+            )
+            message = core.reveal(args.image, args.key, password)
+            if args.output:
+                protect_inputs(args.output, (args.image, args.key))
+                write_bytes(args.output, message, force=args.force)
+            else:
+                sys.stdout.buffer.write(message)
+        elif args.command == "capacity":
+            value = core.measure(args.image, args.key)
+            _report({**asdict(value), "can_encode": value.can_encode}, args.json)
+        elif args.command == "inspect":
+            _report(asdict(core.inspect_carrier(args.image)), args.json)
+        elif args.command == "fingerprint":
+            print(keys.fingerprint(keys.load_public_key(args.key)).hex())
         return 0
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        raise StegacryptError(
-            "Сообщение не является текстом UTF-8. Сохраните его в файл через -o."
-        ) from None
-    sys.stdout.write(text if text.endswith("\n") else text + "\n")
-    return 0
-
-
-def _cmd_capacity(args: argparse.Namespace) -> int:
-    img = stego.open_image(args.image)
-    print(f"Размер: {img.size[0]}x{img.size[1]}")
-    print(f"Вместимость: {stego.capacity(img.size)} байт")
-    if args.key:
-        print(f"Максимальное сообщение для этого ключа: {core.max_message_size(args.image, args.key)} байт")
-    return 0
-
-
-_COMMANDS = {
-    "keygen": _cmd_keygen,
-    "encrypt": _cmd_encrypt,
-    "decrypt": _cmd_decrypt,
-    "capacity": _cmd_capacity,
-}
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    try:
-        return _COMMANDS[args.command](args)
-    except StegacryptError as exc:
-        print(f"Ошибка: {exc}", file=sys.stderr)
+    except (StegacryptError, OSError, ValueError) as exc:
+        print(f"stegacrypt: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\nПрервано.", file=sys.stderr)
+        print("\nstegacrypt: interrupted", file=sys.stderr)
         return 130
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

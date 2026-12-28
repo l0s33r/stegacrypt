@@ -1,42 +1,36 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "stegacrypt"
-version = "2.0.0"
-description = "Encrypt a message with RSA+AES and hide it in a PNG image (LSB steganography)"
+version = "3.0.0"
+description = "Local authenticated encryption in lossless PNG carriers"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "GPL-3.0-only" }
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 authors = [{ name = "los33r" }]
-keywords = ["steganography", "encryption", "rsa", "aes-gcm", "png"]
+keywords = ["steganography", "encryption", "png", "rsa", "aes-gcm"]
 classifiers = [
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
   "Operating System :: OS Independent",
   "Topic :: Security :: Cryptography",
 ]
-dependencies = [
-  "cryptography>=42",
-  "Pillow>=10.3",
-]
+dependencies = ["cryptography>=44", "Pillow>=11"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = ["ruff>=0.11", "build>=1.2"]
 
 [project.urls]
 Homepage = "https://github.com/l0s33r/stegacrypt"
+Issues = "https://github.com/l0s33r/stegacrypt/issues"
 
 [project.scripts]
 stegacrypt = "stegacrypt.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-q"
 
 [tool.ruff]
 line-length = 100

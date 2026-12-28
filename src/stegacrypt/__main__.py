@@ -1,4 +1,4 @@
-"""Запуск через ``python -m stegacrypt``."""
+"""Entry point for python -m stegacrypt."""
 
 from .cli import main
 
