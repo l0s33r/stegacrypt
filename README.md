@@ -1,3 +1,5 @@
+**English** · [Русский](README.ru.md)
+
 <p align="center">
   <img src="assets/header.svg" width="100%" alt="stegacrypt — authenticated encryption in PNG carriers">
 </p>
